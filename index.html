@@ -103,7 +103,7 @@
         </label>
         <label class="flex flex-col gap-1">
           <span class="text-xs text-slate-400">组间休息 (秒)</span>
-          <input id="inputSetRest" type="number" min="0" max="300" value="40"
+          <input id="inputSetRest" type="number" min="0" max="300" value="60"
             class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500" />
         </label>
         <div class="flex flex-col gap-1">
@@ -113,7 +113,7 @@
               class="flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 transition truncate">
               手动继续
             </button>
-            <input id="inputExRest" type="number" min="0" max="600" value="40" title="自动倒计时秒数"
+            <input id="inputExRest" type="number" min="0" max="600" value="5" title="自动倒计时秒数"
               class="hidden w-16 bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-sm text-white text-center focus:outline-none focus:border-violet-500" />
           </div>
         </div>
@@ -514,9 +514,9 @@
       repsPerSet: [8, 6, 4],
       holdTime: 10,
       repRestTime: 2,
-      setRestTime: 40,
+      setRestTime: 60,
       exerciseRestManual: true,
-      exerciseRestTime: 40,
+      exerciseRestTime: 5,
       voiceEnabled: true,
       voiceRate: 1.2,
       volume: 0.9
@@ -1373,7 +1373,7 @@
     });
 
     els.settingsToggleBtn.addEventListener('click', () => {
-      showToast('已恢复默认配置 (3动作 / 8-6-4递减 / 组间40秒 / 动作间手动)');
+      els.settingsPanel.classList.toggle('hidden');
     });
 
     els.muteToggleBtn.addEventListener('click', () => {
@@ -1416,7 +1416,7 @@
       syncURLSilently();
       buildPhases();
       resetTimer();
-      showToast('已恢复默认配置 (3动作 / 8-6-4递减)');
+      showToast('已恢复默认配置 (3动作 / 8-6-4递减 / 组间60秒 / 动作间手动)');
     });
 
     // 音效测试按钮
