@@ -103,14 +103,20 @@
         </label>
         <label class="flex flex-col gap-1">
           <span class="text-xs text-slate-400">组间休息 (秒)</span>
-          <input id="inputSetRest" type="number" min="0" max="300" value="20"
+          <input id="inputSetRest" type="number" min="0" max="300" value="40"
             class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-sky-500" />
         </label>
-        <label class="flex flex-col gap-1">
-          <span class="text-xs text-slate-400">动作间休息 (秒)</span>
-          <input id="inputExRest" type="number" min="0" max="600" value="40"
-            class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500" />
-        </label>
+        <div class="flex flex-col gap-1">
+          <span class="text-xs text-slate-400">动作间休息</span>
+          <div class="flex items-center gap-1.5">
+            <button id="exRestModeBtn" type="button"
+              class="flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 transition truncate">
+              手动继续
+            </button>
+            <input id="inputExRest" type="number" min="0" max="600" value="40" title="自动倒计时秒数"
+              class="hidden w-16 bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-sm text-white text-center focus:outline-none focus:border-violet-500" />
+          </div>
+        </div>
         <!-- 语音报数开关 -->
         <label class="flex flex-col justify-between gap-1">
           <span class="text-xs text-slate-400">中文语音报数</span>
@@ -217,6 +223,15 @@
           <span id="nextPhaseText" class="font-semibold text-amber-400 truncate">次间休息 2秒</span>
         </div>
       </div>
+
+      <!-- 动作间手动休息时的醒目主按钮 -->
+      <button id="manualContinueBtn" type="button"
+        class="hidden w-full mt-4 py-4 px-5 rounded-2xl bg-violet-500 hover:bg-violet-400 active:scale-[0.98] text-white font-extrabold text-base sm:text-lg shadow-xl shadow-violet-500/30 flex items-center justify-center gap-2 transition">
+        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M8 5v14l11-7z" />
+        </svg>
+        <span id="manualContinueText">开始下一个动作</span>
+      </button>
 
       <!-- 大号触控控制按钮栏 -->
       <div class="w-full grid grid-cols-4 gap-2 sm:gap-2.5 mt-5">
@@ -393,6 +408,15 @@
         this.playTone(740, now, 0.12, 'triangle', 0.38); // F#5 清脆短音
       }
 
+      // 2.5 组间/动作间休息最后 3 秒轻微倒计时滴答音
+      playCountdownTick() {
+        if (this.muted) return;
+        this.unlock();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        this.playTone(880, now, 0.08, 'sine', 0.24); // A5 轻快滴答
+      }
+
       // 3. 单组结束音效：明显的双音/三音和弦提示音
       playSetEndChime() {
         if (this.muted) return;
@@ -490,7 +514,8 @@
       repsPerSet: [8, 6, 4],
       holdTime: 10,
       repRestTime: 2,
-      setRestTime: 20,
+      setRestTime: 40,
+      exerciseRestManual: true,
       exerciseRestTime: 40,
       voiceEnabled: true,
       voiceRate: 1.2,
@@ -549,6 +574,8 @@
     let phases = [];
     let currentPhaseIndex = 0;
     let remainingTime = 0;
+    let manualElapsedTime = 0;
+    let lastCountdownSec = null;
     let totalDuration = 0;
     let status = 'ready'; // 'ready' | 'running' | 'paused' | 'done'
     let rafId = null;
@@ -579,6 +606,9 @@
           const v = parseInt(params.get('sr'), 10);
           if (v >= 0 && v <= 300) config.setRestTime = v;
         }
+        if (params.has('erm')) {
+          config.exerciseRestManual = params.get('erm') !== '0';
+        }
         if (params.has('er')) {
           const v = parseInt(params.get('er'), 10);
           if (v >= 0 && v <= 600) config.exerciseRestTime = v;
@@ -602,6 +632,7 @@
       params.set('hold', String(config.holdTime));
       params.set('rr', String(config.repRestTime));
       params.set('sr', String(config.setRestTime));
+      params.set('erm', config.exerciseRestManual ? '1' : '0');
       params.set('er', String(config.exerciseRestTime));
       params.set('voice', config.voiceEnabled ? '1' : '0');
       params.set('rate', String(config.voiceRate));
@@ -638,6 +669,7 @@
       inputHold: document.getElementById('inputHold'),
       inputRepRest: document.getElementById('inputRepRest'),
       inputSetRest: document.getElementById('inputSetRest'),
+      exRestModeBtn: document.getElementById('exRestModeBtn'),
       inputExRest: document.getElementById('inputExRest'),
       voiceToggleBtn: document.getElementById('voiceToggleBtn'),
       inputVoiceRate: document.getElementById('inputVoiceRate'),
@@ -657,6 +689,8 @@
       repCenterLabel: document.getElementById('repCenterLabel'),
       repDotsContainer: document.getElementById('repDotsContainer'),
       nextPhaseText: document.getElementById('nextPhaseText'),
+      manualContinueBtn: document.getElementById('manualContinueBtn'),
+      manualContinueText: document.getElementById('manualContinueText'),
       resetBtn: document.getElementById('resetBtn'),
       prevBtn: document.getElementById('prevBtn'),
       skipBtn: document.getElementById('skipBtn'),
@@ -750,20 +784,37 @@
         }
 
         // 动作间休息（最后一个动作完成后直接结束）
-        if (exIdx < totalExercises - 1 && config.exerciseRestTime > 0) {
+        if (exIdx < totalExercises - 1) {
           const nextExName = config.exerciseNames[exIdx + 1] || `动作 ${exIdx + 2}`;
-          list.push({
-            type: 'exerciseRest',
-            label: '动作间休息',
-            exIdx,
-            exName,
-            nextExName,
-            setIdx: totalSets - 1,
-            rep: config.repsPerSet[totalSets - 1],
-            totalReps: config.repsPerSet[totalSets - 1],
-            duration: config.exerciseRestTime,
-            endEvent: 'none'
-          });
+          if (config.exerciseRestManual) {
+            list.push({
+              type: 'exerciseRestManual',
+              label: '动作间休息',
+              exIdx,
+              exName,
+              nextExName,
+              setIdx: totalSets - 1,
+              rep: config.repsPerSet[totalSets - 1],
+              totalReps: config.repsPerSet[totalSets - 1],
+              duration: 0,
+              manual: true,
+              endEvent: 'none'
+            });
+          } else if (config.exerciseRestTime > 0) {
+            list.push({
+              type: 'exerciseRest',
+              label: '动作间休息',
+              exIdx,
+              exName,
+              nextExName,
+              setIdx: totalSets - 1,
+              rep: config.repsPerSet[totalSets - 1],
+              totalReps: config.repsPerSet[totalSets - 1],
+              duration: config.exerciseRestTime,
+              manual: false,
+              endEvent: 'none'
+            });
+          }
         }
       }
 
@@ -811,7 +862,7 @@
         const dot = document.createElement('div');
         let cls = 'bg-slate-800 border border-slate-700';
 
-        if (current.type === 'setRest' || current.type === 'exerciseRest') {
+        if (current.type === 'setRest' || current.type === 'exerciseRest' || current.type === 'exerciseRestManual') {
           cls = 'bg-emerald-400/80 border border-emerald-400';
         } else if (r < current.rep || (r === current.rep && current.type === 'repRest')) {
           cls = 'bg-orange-400 border border-orange-400';
@@ -857,7 +908,7 @@
             if (ex < current.exIdx || (ex === current.exIdx && s < current.setIdx)) {
               bg = 'bg-emerald-400/85';
             } else if (ex === current.exIdx && s === current.setIdx) {
-              if (current.type === 'setRest' || current.type === 'exerciseRest') {
+              if (current.type === 'setRest' || current.type === 'exerciseRest' || current.type === 'exerciseRestManual') {
                 bg = 'bg-emerald-400/85';
               } else {
                 bg = status === 'running' ? 'bg-orange-500 animate-pulse' : 'bg-orange-400/80';
@@ -884,6 +935,7 @@
 
       if (status === 'done') {
         applyTheme('done');
+        els.manualContinueBtn.classList.add('hidden');
         els.phaseBadge.textContent = '已完成';
         els.exerciseHeading.textContent = '全部训练完成！';
         els.setSubHeading.textContent = `共完成 ${totalExercises} 个动作 × ${totalSets} 组`;
@@ -895,34 +947,52 @@
         els.totalRemainingText.textContent = '00:00';
         els.overallProgressBar.style.width = '100%';
       } else if (current) {
-        const themeKey = status === 'ready' ? 'ready' : current.type;
+        const isManualRest = current.type === 'exerciseRestManual';
+        const themeKey = status === 'ready' ? 'ready' : (isManualRest ? 'exerciseRest' : current.type);
         applyTheme(themeKey);
+
+        // 控制手动继续大按钮的显示
+        if (isManualRest) {
+          els.manualContinueBtn.classList.remove('hidden');
+          els.manualContinueText.textContent = `开始下一个动作（${current.nextExName}）`;
+        } else {
+          els.manualContinueBtn.classList.add('hidden');
+        }
 
         els.phaseBadge.textContent = status === 'ready'
           ? '准备就绪'
           : status === 'paused'
             ? `${current.label} · 已暂停`
-            : current.label;
+            : isManualRest
+              ? '动作已完成 · 等待手动继续'
+              : current.label;
 
-        if (current.type === 'exerciseRest') {
+        if (isManualRest) {
+          els.exerciseHeading.textContent = '动作已完成！休息调整一下';
+          els.setSubHeading.textContent = `已完成 ${current.exName} · 下一动作：${current.nextExName}`;
+          els.timeDisplay.textContent = formatMMSS(manualElapsedTime);
+          els.repCenterLabel.textContent = '已休息时长（正计时）';
+          els.progressRing.style.strokeDashoffset = 0;
+        } else if (current.type === 'exerciseRest') {
           els.exerciseHeading.textContent = `准备下一动作 · ${current.nextExName}`;
           els.setSubHeading.textContent = `已完成 ${current.exName} 全部 ${totalSets} 组`;
           els.repCenterLabel.textContent = '动作间充分放松';
+          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
         } else if (current.type === 'setRest') {
           els.exerciseHeading.textContent = `动作 ${current.exIdx + 1} / ${totalExercises} · ${current.exName}`;
           els.setSubHeading.textContent = `第 ${current.setIdx + 1} 组已完成 · 下一组 ${current.nextSetReps} 次`;
           els.repCenterLabel.textContent = '组间休息中';
+          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
         } else {
           els.exerciseHeading.textContent = `动作 ${current.exIdx + 1} / ${totalExercises} · ${current.exName}`;
           els.setSubHeading.textContent = `第 ${current.setIdx + 1} 组 / 共 ${totalSets} 组 · 本组 ${current.totalReps} 次`;
           els.repCenterLabel.textContent = `第 ${current.rep} / ${current.totalReps} 次`;
+          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
         }
-
-        els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
 
         // 下一阶段提示
         if (next) {
-          let nextDesc = `${next.label} ${next.duration}秒`;
+          let nextDesc = next.manual ? `动作间休息（手动继续）` : `${next.label} ${next.duration}秒`;
           if (next.type === 'hold') {
             nextDesc = `${next.exName} · 第 ${next.setIdx + 1} 组 第 ${next.rep} 次 (${next.duration}秒)`;
           }
@@ -938,9 +1008,11 @@
           els.nextPhaseText.className = 'font-semibold text-emerald-400 truncate';
         }
 
-        // 圆环进度
-        const ratio = current.duration > 0 ? Math.max(0, Math.min(1, remainingTime / current.duration)) : 0;
-        els.progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - ratio);
+        // 圆环进度（手动休息时保持满环）
+        if (!isManualRest) {
+          const ratio = current.duration > 0 ? Math.max(0, Math.min(1, remainingTime / current.duration)) : 0;
+          els.progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - ratio);
+        }
 
         // 总进度
         const totalRem = getTotalRemaining();
@@ -951,7 +1023,13 @@
       }
 
       // 更新开始/暂停按钮样式
-      if (status === 'running') {
+      const isManualWaiting = current && current.type === 'exerciseRestManual' && status !== 'done';
+      if (isManualWaiting) {
+        els.playIcon.classList.remove('hidden');
+        els.pauseIcon.classList.add('hidden');
+        els.startPauseText.textContent = '下一动作';
+        els.startPauseBtn.className = 'py-3.5 px-2 rounded-2xl bg-violet-500 hover:bg-violet-400 active:scale-95 text-white font-extrabold text-xs sm:text-sm shadow-lg shadow-violet-500/25 flex flex-col sm:flex-row items-center justify-center gap-1 transition';
+      } else if (status === 'running') {
         els.playIcon.classList.add('hidden');
         els.pauseIcon.classList.remove('hidden');
         els.startPauseText.textContent = '暂停';
@@ -978,7 +1056,26 @@
 
       const deltaSec = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
+      const current = phases[currentPhaseIndex];
+
+      // 动作间手动休息：正计时等待用户点击继续
+      if (current && current.type === 'exerciseRestManual') {
+        manualElapsedTime += deltaSec;
+        updateUI();
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+
       remainingTime -= deltaSec;
+
+      // 组间休息 / 自动动作间休息最后 3 秒轻微倒计时提示音
+      if (current && (current.type === 'setRest' || current.type === 'exerciseRest') && remainingTime > 0 && remainingTime <= 3) {
+        const secLeft = Math.ceil(remainingTime);
+        if (secLeft !== lastCountdownSec) {
+          lastCountdownSec = secLeft;
+          audio.playCountdownTick();
+        }
+      }
 
       if (remainingTime <= 0) {
         handlePhaseComplete();
@@ -1017,6 +1114,8 @@
       currentPhaseIndex = nextIndex;
       const nextPhase = phases[currentPhaseIndex];
       remainingTime = nextPhase.duration;
+      manualElapsedTime = 0;
+      lastCountdownSec = null;
       lastTimestamp = performance.now();
 
       // 如果下一阶段是新的“保持”次数，立即语音喊出当前次数（如 "2", "3"...）
@@ -1028,6 +1127,32 @@
       rafId = requestAnimationFrame(tick);
     }
 
+    // 手动继续进入下一个动作
+    function continueFromManualRest() {
+      const current = phases[currentPhaseIndex];
+      if (!current || current.type !== 'exerciseRestManual') return;
+      audio.unlock();
+      const nextIndex = currentPhaseIndex + 1;
+      if (nextIndex >= phases.length) return;
+
+      currentPhaseIndex = nextIndex;
+      const nextPhase = phases[currentPhaseIndex];
+      remainingTime = nextPhase.duration;
+      manualElapsedTime = 0;
+      lastCountdownSec = null;
+      status = 'running';
+      requestWakeLock();
+      lastTimestamp = performance.now();
+
+      if (nextPhase.type === 'hold') {
+        audio.speakRep(nextPhase.rep);
+      }
+
+      cancelAnimationFrame(rafId);
+      updateUI();
+      rafId = requestAnimationFrame(tick);
+    }
+
     /**
      * ============================================================
      * 8. 控制操作
@@ -1035,6 +1160,12 @@
      */
     function startOrPause() {
       audio.unlock();
+
+      // 若处于动作间手动等待状态，点击主按钮直接进入下一动作
+      if (phases[currentPhaseIndex] && phases[currentPhaseIndex].type === 'exerciseRestManual' && status !== 'done') {
+        continueFromManualRest();
+        return;
+      }
 
       if (status === 'done') {
         resetTimer();
@@ -1074,6 +1205,8 @@
       status = 'ready';
       currentPhaseIndex = 0;
       remainingTime = phases.length > 0 ? phases[0].duration : 0;
+      manualElapsedTime = 0;
+      lastCountdownSec = null;
       lastTimestamp = null;
       updateUI();
     }
@@ -1088,6 +1221,8 @@
         currentPhaseIndex -= 1;
       }
       remainingTime = phases[currentPhaseIndex].duration;
+      manualElapsedTime = 0;
+      lastCountdownSec = null;
       lastTimestamp = performance.now();
       if (status === 'running' && phases[currentPhaseIndex].type === 'hold') {
         audio.speakRep(phases[currentPhaseIndex].rep);
@@ -1098,6 +1233,10 @@
     function skipPhase() {
       if (status === 'done' || phases.length === 0) return;
       audio.unlock();
+      if (phases[currentPhaseIndex] && phases[currentPhaseIndex].type === 'exerciseRestManual') {
+        continueFromManualRest();
+        return;
+      }
       const nextIndex = currentPhaseIndex + 1;
       if (nextIndex >= phases.length) {
         status = 'done';
@@ -1109,6 +1248,8 @@
       } else {
         currentPhaseIndex = nextIndex;
         remainingTime = phases[currentPhaseIndex].duration;
+        manualElapsedTime = 0;
+        lastCountdownSec = null;
         lastTimestamp = performance.now();
         if (status === 'running' && phases[currentPhaseIndex].type === 'hold') {
           audio.speakRep(phases[currentPhaseIndex].rep);
@@ -1172,6 +1313,19 @@
       audio.voiceRate = config.voiceRate;
       audio.volume = config.volume;
       updateVoiceToggleUI();
+      updateExRestModeUI();
+    }
+
+    function updateExRestModeUI() {
+      if (config.exerciseRestManual) {
+        els.exRestModeBtn.textContent = '手动继续';
+        els.exRestModeBtn.className = 'flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold bg-violet-500/20 text-violet-300 border border-violet-500/40 transition truncate';
+        els.inputExRest.classList.add('hidden');
+      } else {
+        els.exRestModeBtn.textContent = '倒计时';
+        els.exRestModeBtn.className = 'flex-1 py-2 px-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 transition truncate';
+        els.inputExRest.classList.remove('hidden');
+      }
     }
 
     function updateVoiceToggleUI() {
@@ -1203,13 +1357,23 @@
 
     // 绑定所有事件
     els.startPauseBtn.addEventListener('click', startOrPause);
+    els.manualContinueBtn.addEventListener('click', continueFromManualRest);
     els.resetBtn.addEventListener('click', () => { resetTimer(); showToast('计时器已重置'); });
     els.prevBtn.addEventListener('click', prevPhase);
     els.skipBtn.addEventListener('click', skipPhase);
     els.copyLinkBtn.addEventListener('click', copyConfigLink);
 
+    els.exRestModeBtn.addEventListener('click', () => {
+      config.exerciseRestManual = !config.exerciseRestManual;
+      updateExRestModeUI();
+      syncURLSilently();
+      buildPhases();
+      resetTimer();
+      showToast(config.exerciseRestManual ? '动作间休息：已切换为手动继续' : `动作间休息：已切换为自动倒计时 ${config.exerciseRestTime} 秒`);
+    });
+
     els.settingsToggleBtn.addEventListener('click', () => {
-      els.settingsPanel.classList.toggle('hidden');
+      showToast('已恢复默认配置 (3动作 / 8-6-4递减 / 组间40秒 / 动作间手动)');
     });
 
     els.muteToggleBtn.addEventListener('click', () => {
