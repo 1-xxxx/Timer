@@ -207,7 +207,7 @@
         <!-- 中心倒计时与当前次数 -->
         <div class="absolute inset-0 flex flex-col items-center justify-center select-none px-4 text-center">
           <div id="timeDisplay" class="text-6xl sm:text-7xl font-black tracking-tight tabular-nums text-white leading-none">
-            10.0
+            10
           </div>
           <div id="repCenterLabel" class="mt-2.5 px-3 py-1 rounded-full bg-slate-800/90 border border-slate-700/70 text-xs sm:text-sm font-bold text-slate-100 tabular-nums">
             第 1 / 8 次
@@ -829,6 +829,13 @@
       return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
     }
 
+    function formatElapsedMMSS(seconds) {
+      const s = Math.max(0, Math.floor(seconds));
+      const mins = Math.floor(s / 60);
+      const secs = s % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
     function getTotalRemaining() {
       if (status === 'done') return 0;
       let rem = remainingTime;
@@ -939,7 +946,7 @@
         els.phaseBadge.textContent = '已完成';
         els.exerciseHeading.textContent = '全部训练完成！';
         els.setSubHeading.textContent = `共完成 ${totalExercises} 个动作 × ${totalSets} 组`;
-        els.timeDisplay.textContent = '0.0';
+        els.timeDisplay.textContent = '0';
         els.repCenterLabel.textContent = '太棒了 🎉';
         els.nextPhaseText.textContent = '无（点击重置或重新开始）';
         els.nextPhaseText.className = 'font-semibold text-emerald-400 truncate';
@@ -970,24 +977,24 @@
         if (isManualRest) {
           els.exerciseHeading.textContent = '动作已完成！休息调整一下';
           els.setSubHeading.textContent = `已完成 ${current.exName} · 下一动作：${current.nextExName}`;
-          els.timeDisplay.textContent = formatMMSS(manualElapsedTime);
+          els.timeDisplay.textContent = formatElapsedMMSS(manualElapsedTime);
           els.repCenterLabel.textContent = '已休息时长（正计时）';
           els.progressRing.style.strokeDashoffset = 0;
         } else if (current.type === 'exerciseRest') {
           els.exerciseHeading.textContent = `准备下一动作 · ${current.nextExName}`;
           els.setSubHeading.textContent = `已完成 ${current.exName} 全部 ${totalSets} 组`;
           els.repCenterLabel.textContent = '动作间充分放松';
-          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
+          els.timeDisplay.textContent = String(Math.max(0, Math.ceil(remainingTime)));
         } else if (current.type === 'setRest') {
           els.exerciseHeading.textContent = `动作 ${current.exIdx + 1} / ${totalExercises} · ${current.exName}`;
           els.setSubHeading.textContent = `第 ${current.setIdx + 1} 组已完成 · 下一组 ${current.nextSetReps} 次`;
           els.repCenterLabel.textContent = '组间休息中';
-          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
+          els.timeDisplay.textContent = String(Math.max(0, Math.ceil(remainingTime)));
         } else {
           els.exerciseHeading.textContent = `动作 ${current.exIdx + 1} / ${totalExercises} · ${current.exName}`;
           els.setSubHeading.textContent = `第 ${current.setIdx + 1} 组 / 共 ${totalSets} 组 · 本组 ${current.totalReps} 次`;
           els.repCenterLabel.textContent = `第 ${current.rep} / ${current.totalReps} 次`;
-          els.timeDisplay.textContent = Math.max(0, remainingTime).toFixed(1);
+          els.timeDisplay.textContent = String(Math.max(0, Math.ceil(remainingTime)));
         }
 
         // 下一阶段提示
